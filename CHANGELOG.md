@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.9
+- Button actions: remotes, switches, security sensors and doorbells can run an action group or turn a device on/off/toggle straight from a button press, set up in the device's own settings - no trigger needed
+- The button list offers the commands that device's protocol can actually send (e.g. LightwaveRF Mood1-Mood5, Group off), plus "Any press"
+- Each device's button actions are listed in the log when the plugin starts
+
+## 1.0.8
+- Security sensors get Indigo's sensor subtype (Smoke, Motion, Door/Window), so they show the matching icons and say detected/clear or open/closed
+- Smoke alarms (KD101, Alecto SA30, RM174RF) only ever send an alarm, so they now clear automatically (default 60 seconds, set per device); existing smoke devices get this once and a stuck alarm is cleared on start
+- Fixed: security sensors converted from the old plugin could never learn their code (pyRFXtrx ids end in ":32")
+
 ## 1.0.7
 - RF Remote devices show 'command' in Indigo's State column, so it clears along with the state
 

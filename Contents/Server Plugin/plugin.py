@@ -12,6 +12,7 @@ Author: Durosity. MIT licence.
 """
 
 import datetime
+import json
 import logging
 import os
 import queue
@@ -559,8 +560,65 @@ class Plugin(indigo.PluginBase):
         self._update_states(dev, states)
         if not from_group:
             self.logger.debug("'{0}' <- {1}".format(dev.name, cmd))
+            self._run_button_actions(dev, cmd)
 
     # ---- security sensors ----
+    def _security_kind(self, dev):
+        try:
+            return M.security_kind(M.split_key(dev.pluginProps.get("deviceKey", ""))[1])
+        except ValueError:
+            return "other"
+
+    def _onoff_entry(self, dev, on):
+        """onOffState update with wording that suits the sensor (detected/clear, open/closed)."""
+        entry = {"key": "onOffState", "value": bool(on)}
+        if dev.deviceTypeId == "rfxSecurity":
+            labels = M.SECURITY_LABELS.get(self._security_kind(dev))
+            if labels:
+                entry["uiValue"] = labels[0] if on else labels[1]
+        return entry
+
+    def _apply_security_subtype(self, dev):
+        """Set Indigo's sensor subtype so it shows the matching icon set (smoke, motion, door/window)."""
+        kinds = getattr(indigo, "kSensorDeviceSubType", None)
+        if kinds is None:
+            return dev
+        wanted = getattr(kinds, {"smoke": "Smoke", "motion": "Motion", "door": "DoorWindow"}.get(
+            self._security_kind(dev), ""), None)
+        if wanted is None or getattr(dev, "subType", None) == wanted:
+            return dev
+        try:
+            dev.subType = wanted
+            dev.replaceOnServer()
+            return indigo.devices[dev.id]
+        except Exception as exc:
+            self.logger.debug("couldn't set subtype on '{0}': {1}".format(dev.name, exc))
+            return dev
+
+    def _setup_security(self, dev):
+        """Subtype, a sensible auto-clear for smoke alarms, and clearing a state left stuck on."""
+        dev = self._apply_security_subtype(dev)
+        props = dev.pluginProps
+        if self._security_kind(dev) == "smoke" and not as_bool(props.get("securityDefaultsApplied")):
+            if as_float(props.get("momentarySeconds"), 0) <= 0:
+                props["momentarySeconds"] = M.SMOKE_CLEAR_SECONDS
+                self.logger.info("'{0}' is a smoke alarm, which never sends an all-clear - it will now clear "
+                                 "{1}s after an alarm (change in the device settings)".format(
+                                     dev.name, M.SMOKE_CLEAR_SECONDS))
+            props["securityDefaultsApplied"] = True
+            dev.replacePluginPropsOnServer(props)
+            dev = indigo.devices[dev.id]
+        delay = as_float(dev.pluginProps.get("momentarySeconds"), 0)
+        if delay > 0 and dev.states.get("onOffState"):
+            since = time.time() - as_int(dev.states.get("lastSeenTimestamp"), 0)
+            if since >= delay:
+                dev.updateStatesOnServer([self._onoff_entry(dev, False)])
+            else:
+                self.pending_off[dev.id] = time.time() + delay - since
+        else:
+            dev.updateStatesOnServer([self._onoff_entry(dev, bool(dev.states.get("onOffState")))])
+        return dev
+
     def _handle_security(self, event):
         dev_obj = event.device
         pt, st, ident = dev_obj.packettype, dev_obj.subtype, dev_obj.id_string
@@ -580,9 +638,13 @@ class Plugin(indigo.PluginBase):
             states = self._seen_states(dev, vals.get("Rssi numeric"), vals.get("Battery numeric"))
             s = status.lower()
             if s in M.SECURITY_ON:
-                states.append({"key": "onOffState", "value": True})
+                states.append(self._onoff_entry(dev, True))
+                delay = as_float(dev.pluginProps.get("momentarySeconds"), 0)
+                if delay > 0:
+                    self.pending_off[dev_id] = time.time() + delay
             elif s in M.SECURITY_OFF:
-                states.append({"key": "onOffState", "value": False})
+                states.append(self._onoff_entry(dev, False))
+                self.pending_off.pop(dev_id, None)
             states.append({"key": "status", "value": status})
             states.append({"key": "tamper", "value": bool(vals.get("Tamper"))})
             states.append({"key": "command", "value": status})
@@ -590,6 +652,7 @@ class Plugin(indigo.PluginBase):
             states += self._legacy_states(dev)
             self._schedule_clear(dev)
             self._update_states(dev, states)
+            self._run_button_actions(dev, status)
         for dev_id in targets or [None]:
             self._fire("commandReceived", dev_id=dev_id, key=key, command=status)
 
@@ -732,7 +795,7 @@ class Plugin(indigo.PluginBase):
                 del self.pending_off[dev_id]
                 try:
                     dev = indigo.devices[dev_id]
-                    dev.updateStateOnServer("onOffState", False)
+                    dev.updateStatesOnServer([self._onoff_entry(dev, False)])
                 except KeyError:
                     pass
 
@@ -776,6 +839,8 @@ class Plugin(indigo.PluginBase):
             dev = indigo.devices[dev_id]
             self._register(dev)
             self.logger.info("'{0}' learned its code: {1} {2}".format(dev.name, M.protocol_name(pt, st), ident))
+            if dev.deviceTypeId == "rfxSecurity":
+                self._setup_security(dev)
             adopted.append(dev_id)
         return self.devices_by_key.get(key) if adopted else None
 
@@ -842,7 +907,8 @@ class Plugin(indigo.PluginBase):
             "repeats": "1",
             "autoDimmer": True,
             "role": role or M.default_role(pt),
-            "momentarySeconds": "5" if dtype == "rfxDoorbell" else ("1" if pt == 0x13 else "0"),
+            "momentarySeconds": "5" if dtype == "rfxDoorbell" else ("1" if pt == 0x13 else (
+                M.SMOKE_CLEAR_SECONDS if dtype == "rfxSecurity" and M.security_kind(st) == "smoke" else "0")),
             "offlineAfterMinutes": "90" if dtype in ("rfxSensor",) else "0",
             "lastLevel": "100",
             "primaryValue": "",
@@ -927,6 +993,8 @@ class Plugin(indigo.PluginBase):
             self.logger.info("'{0}' converted from the old RFXCOM plugin".format(dev.name))
         if not dev.pluginProps.get("deviceKey"):
             patterns = [p for p in dev.pluginProps.get("pendingPatterns", "").split("|") if p]
+            # 1.0.7 and earlier wrote security patterns without pyRFXtrx's ":32" id suffix
+            patterns = [p + ":32" if p.startswith("20:") and not p.endswith(":32") else p for p in patterns]
             if patterns:
                 self.pending_patterns[dev.id] = patterns
                 self.logger.debug("'{0}' is waiting to hear its code ({1})".format(dev.name, ", ".join(patterns)))
@@ -934,6 +1002,12 @@ class Plugin(indigo.PluginBase):
             self.logger.error("'{0}' has no RF code configured - edit the device".format(dev.name))
             return
         self._register(dev)
+        if dev.deviceTypeId == "rfxSecurity":
+            self._setup_security(dev)
+        mappings = self._button_map(dev)
+        if mappings:
+            self.logger.info("'{0}' button actions: {1}".format(
+                dev.name, "; ".join(self._describe_mapping(m) for m in mappings)))
 
     def deviceStopComm(self, dev):
         if dev.deviceTypeId == INTERFACE_TYPE:
@@ -1354,6 +1428,110 @@ class Plugin(indigo.PluginBase):
         if len(errors):
             return False, valuesDict, errors
         return True, valuesDict
+
+    # ------------------------------------------------------------------ button actions
+    BUTTON_ACTIONS = {"actionGroup": "run", "turnOn": "turn on", "turnOff": "turn off", "toggle": "toggle"}
+
+    @staticmethod
+    def _load_map(raw):
+        try:
+            items = json.loads(raw or "[]")
+            return [m for m in items if isinstance(m, dict) and m.get("cmd") and m.get("action") and m.get("target")]
+        except (TypeError, ValueError):
+            return []
+
+    def _button_map(self, dev):
+        return self._load_map(dev.pluginProps.get("buttonMap"))
+
+    def _target_name(self, mapping):
+        try:
+            target = int(mapping["target"])
+            if mapping["action"] == "actionGroup":
+                return indigo.actionGroups[target].name
+            return indigo.devices[target].name
+        except (KeyError, ValueError, TypeError):
+            return "missing #{0}".format(mapping.get("target"))
+
+    def _describe_mapping(self, mapping):
+        cmd = "any press" if mapping["cmd"] == "*" else mapping["cmd"]
+        return "{0} -> {1} '{2}'".format(cmd, self.BUTTON_ACTIONS.get(mapping["action"], mapping["action"]),
+                                         self._target_name(mapping))
+
+    def _run_button_actions(self, dev, command):
+        for m in self._button_map(dev):
+            if m["cmd"] != "*" and m["cmd"].lower() != (command or "").lower():
+                continue
+            try:
+                target = int(m["target"])
+                action = m["action"]
+                if target not in (indigo.actionGroups if action == "actionGroup" else indigo.devices):
+                    raise KeyError(target)
+                if action == "actionGroup":
+                    indigo.actionGroup.execute(target)
+                elif action == "turnOn":
+                    indigo.device.turnOn(target)
+                elif action == "turnOff":
+                    indigo.device.turnOff(target)
+                elif action == "toggle":
+                    indigo.device.toggle(target)
+                else:
+                    continue
+                self.logger.info("'{0}' {1}".format(dev.name, self._describe_mapping(dict(m, cmd=command))))
+            except (KeyError, ValueError, TypeError):
+                self.logger.warning("'{0}': button action for {1} points at something that no longer exists - "
+                                    "edit the device".format(dev.name, m["cmd"]))
+            except Exception as exc:
+                self.logger.error("'{0}': button action for {1} failed: {2}".format(dev.name, m["cmd"], exc))
+
+    # config dialog lists and buttons
+    def buttonCommandList(self, filter="", valuesDict=None, typeId="", targetId=0):
+        valuesDict = valuesDict or {}
+        commands = []
+        proto = valuesDict.get("protocol") or ""
+        try:
+            pt, st = [int(x, 16) for x in proto.split(":")]
+            commands = M.commands_for(pt, st)
+        except ValueError:
+            pass
+        if targetId and targetId in indigo.devices:
+            heard = indigo.devices[targetId].states.get("lastCommand", "")
+            if heard and not heard.startswith("sent:") and heard not in commands:
+                commands.insert(0, heard)
+        return [("*", "Any press")] + [(c, c) for c in commands]
+
+    def buttonTargetDeviceList(self, filter="", valuesDict=None, typeId="", targetId=0):
+        kinds = tuple(k for k in (getattr(indigo, "RelayDevice", None), getattr(indigo, "DimmerDevice", None)) if k)
+        out = []
+        for d in sorted(indigo.devices.iter(), key=lambda x: x.name.lower()):
+            if d.id != targetId and (not kinds or isinstance(d, kinds)):
+                out.append((str(d.id), d.name))
+        return out or [(NO_CHOICE, "(no switchable devices)")]
+
+    def buttonMapList(self, filter="", valuesDict=None, typeId="", targetId=0):
+        items = self._load_map((valuesDict or {}).get("buttonMap"))
+        if not items:
+            return [(NO_CHOICE, "(no button actions yet)")]
+        return [(m["id"], self._describe_mapping(m)) for m in items]
+
+    def addButtonMapping(self, valuesDict, typeId="", devId=0):
+        cmd = valuesDict.get("bmCommand") or ""
+        action = valuesDict.get("bmAction") or "actionGroup"
+        target = valuesDict.get("bmActionGroup") if action == "actionGroup" else valuesDict.get("bmDevice")
+        if not cmd or not target or target == NO_CHOICE:
+            return valuesDict
+        items = self._load_map(valuesDict.get("buttonMap"))
+        new_id = "m{0}".format(max([int(m["id"][1:]) for m in items if str(m.get("id", "")).startswith("m")
+                                    and m["id"][1:].isdigit()] + [0]) + 1)
+        items.append({"id": new_id, "cmd": cmd, "action": action, "target": str(target)})
+        valuesDict["buttonMap"] = json.dumps(items)
+        return valuesDict
+
+    def removeButtonMappings(self, valuesDict, typeId="", devId=0):
+        chosen = set(valuesDict.get("bmList") or [])
+        items = [m for m in self._load_map(valuesDict.get("buttonMap")) if m["id"] not in chosen]
+        valuesDict["buttonMap"] = json.dumps(items)
+        valuesDict["bmList"] = []
+        return valuesDict
 
     # ------------------------------------------------------------------ triggers
     def triggerStartProcessing(self, trigger):

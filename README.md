@@ -70,6 +70,15 @@ are rewritten. Options:
 
 Running it on a database converted earlier just applies the reference updates and options.
 
+## Button actions
+
+Remotes, switches, security sensors and doorbells have a **Button actions** section in their
+settings: pick a button (the list shows the commands that device's protocol can send, or "Any
+press"), choose *Run action group*, *Turn device on*, *Turn device off* or *Toggle device*, and
+click **Add**. The action runs as soon as that button is pressed - no trigger needed. For
+conditions or several steps, point it at an action group, or use the RF Command Received event.
+Each device's button actions are listed in the Indigo log when the plugin starts.
+
 ## Auto-creation
 
 Plugin settings > *Auto-create devices*:

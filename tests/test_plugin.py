@@ -43,6 +43,8 @@ class DevAction:
 class Device:
     def __init__(self, id, name, typeId, props, address="", pluginId="com.durosity.indigoplugin.rfxcom"):
         self.pluginId = pluginId
+        self.subType = ""
+        self.ui = {}
         self.folderId = 0
         self.id = id
         self.name = name
@@ -113,6 +115,8 @@ class Device:
             if s["key"] not in self.states and s["key"] != "batteryLevel":
                 raise KeyError("unknown state " + s["key"])
             self.states[s["key"]] = s["value"]
+            if "uiValue" in s:
+                self.ui[s["key"]] = s["uiValue"]
             if s["key"] == "brightnessLevel":
                 self.states["onOffState"] = s["value"] > 0
         self.error = None
@@ -259,6 +263,16 @@ indigo.device = DeviceNS
 indigo.trigger = TriggerNS
 indigo.server = ServerNS
 indigo.kStateImageSel = StateImage
+ran = []
+indigo.actionGroups = {9001: types.SimpleNamespace(id=9001, name="Bedroom - Night Mode"),
+                       9002: types.SimpleNamespace(id=9002, name="Bedroom - Reading")}
+indigo.actionGroup = types.SimpleNamespace(execute=lambda i: ran.append(("run", i)))
+DeviceNS.turnOn = staticmethod(lambda i: ran.append(("on", i)))
+DeviceNS.turnOff = staticmethod(lambda i: ran.append(("off", i)))
+DeviceNS.toggle = staticmethod(lambda i: ran.append(("toggle", i)))
+indigo.RelayDevice = Device
+indigo.DimmerDevice = Device
+indigo.kSensorDeviceSubType = types.SimpleNamespace(Smoke="Smoke", Motion="Motion", DoorWindow="DoorWindow")
 indigo.kDeviceAction = DevAction
 indigo.kUniversalAction = types.SimpleNamespace(RequestStatus=99)
 indigo.kProtocol = types.SimpleNamespace(Plugin="plugin")
@@ -616,6 +630,85 @@ PLUGIN.deviceStopComm(ms); PLUGIN.deviceStartComm(ms)
 PLUGIN.recent.clear()
 rx("0A 14 00 09 A5 C3 E7 10 06 00 60")          # Mood4
 check(ms.states["command"] == "Mood4" and auto.states["lastCommand"] == "Mood4", "both devices sharing the code update")
+
+print("security sensor kinds: smoke / motion / door")
+PLUGIN.pluginPrefs["autoCreate"] = "controls"
+rx("08 20 0A 01 FF FF FF 06 59")                # RM174RF smoke detector, Panic
+smoke = [d for d in devices.values() if d.pluginProps.get("deviceKey") == "20:0a:ffffff:32"][0]
+check(smoke.subType == "Smoke", "RM174RF gets Indigo's Smoke subtype (flame icons)")
+check(smoke.states["onOffState"] is True and smoke.ui.get("onOffState") == "detected", "alarm shows 'detected'")
+check(smoke.pluginProps["momentarySeconds"] == "60" and smoke.id in PLUGIN.pending_off, "new smoke alarm auto-clears after 60s")
+PLUGIN.pending_off[smoke.id] = time.time() - 1
+PLUGIN._service_momentary()
+check(smoke.states["onOffState"] is False and smoke.ui.get("onOffState") == "clear", "cleared, shown as 'clear'")
+
+# a smoke alarm stuck on from before this version (auto-clear 0, last heard a week ago)
+stuck = Device(7001, "Old Smoke", "rfxSecurity",
+               {"deviceKey": "20:03:123456:32", "momentarySeconds": "0", "SupportsOnState": True})
+stuck.states.update({"onOffState": True, "lastSeenTimestamp": int(time.time()) - 7 * 86400})
+dict.__setitem__(devices, stuck.id, stuck)
+PLUGIN.deviceStartComm(stuck)
+check(stuck.subType == "Smoke" and stuck.pluginProps["momentarySeconds"] == "60", "existing KD101 gets subtype + 60s auto-clear once")
+check(stuck.states["onOffState"] is False and stuck.ui.get("onOffState") == "clear", "week-old alarm cleared on start")
+p = stuck.pluginProps; p["momentarySeconds"] = "0"; stuck.replacePluginPropsOnServer(p)
+PLUGIN.deviceStartComm(stuck)
+check(stuck.pluginProps["momentarySeconds"] == "0", "choosing 0 afterwards sticks")
+
+rx("08 20 05 03 AB CD EF 04 59")                # Visonic motion: Motion
+mot = [d for d in devices.values() if d.pluginProps.get("deviceKey") == "20:05:abcdef:32"][0]
+check(mot.subType == "Motion" and mot.ui.get("onOffState") == "detected", "motion sensor subtype + wording")
+check(mot.pluginProps["momentarySeconds"] == "0", "motion sensors still wait for their own all-clear")
+rx("08 20 04 04 11 22 33 02 59")                # Visonic door contact: Alarm (open)
+door = [d for d in devices.values() if d.pluginProps.get("deviceKey") == "20:04:112233:32"][0]
+check(door.subType == "DoorWindow" and door.ui.get("onOffState") == "open", "door contact subtype + 'open'")
+PLUGIN.recent.clear()
+rx("08 20 04 05 11 22 33 00 59")                # Normal (closed)
+check(door.ui.get("onOffState") == "closed", "door contact 'closed'")
+
+print("migrated security sensor learns its code")
+dts = Device(7002, "Dressing Table Switch", "rfxSecurity",
+             {"deviceKey": "", "pendingPatterns": "20:0[0-2]:55??00|20:03:5500??|20:0[4-9a-f]:550000"})
+dict.__setitem__(devices, dts.id, dts)
+PLUGIN.deviceStartComm(dts)                     # patterns written by 1.0.7 (no :32)
+PLUGIN.recent.clear()
+rx("08 20 02 06 55 9A 00 06 59")                # X10 security remote, id 55 9a 00, Panic
+check(dts.pluginProps["deviceKey"] == "20:02:559a00:32", "old-style patterns still match after the fix")
+pl = __import__("rfx_migrate").plan_device("1", "x", "SecuritySensor", {"sensorNumber": "85"})
+check(all(p.endswith(":32") for p in pl.patterns), "new migrations write the :32 suffix")
+
+print("button actions")
+import json
+cmds = [c for c, _ in PLUGIN.buttonCommandList(valuesDict=Dict(protocol="14:00"))]
+check(cmds[0] == "*" and "Mood5" in cmds and "Group off" in cmds, "LightwaveRF remote offers its real commands")
+check("Arm Away" in [c for c, _ in PLUGIN.buttonCommandList(valuesDict=Dict(protocol="20:02"))], "security remote offers its statuses")
+v = Dict(protocol="14:00", buttonMap="[]", bmCommand="Mood5", bmAction="actionGroup", bmActionGroup="9001")
+v = PLUGIN.addButtonMapping(v)
+v.update(bmCommand="Group off", bmAction="turnOff", bmDevice=str(lamp.id))
+v = PLUGIN.addButtonMapping(v)
+v.update(bmCommand="*", bmAction="actionGroup", bmActionGroup="9002")
+v = PLUGIN.addButtonMapping(v)
+listed = PLUGIN.buttonMapList(valuesDict=v)
+check(len(listed) == 3 and listed[0][1] == "Mood5 -> run 'Bedroom - Night Mode'", "editor lists: " + listed[0][1])
+v["bmList"] = [listed[2][0]]
+v = PLUGIN.removeButtonMappings(v)
+check(len(json.loads(v["buttonMap"])) == 2, "remove selected")
+p = ms.pluginProps; p["buttonMap"] = v["buttonMap"]; ms.replacePluginPropsOnServer(p)
+ran.clear(); PLUGIN.recent.clear()
+rx("0A 14 00 0B A5 C3 E7 10 07 00 60")          # Mood5 on the master switch's code
+check(("run", 9001) in ran, "Mood5 ran the action group with no trigger")
+ran.clear(); PLUGIN.recent.clear()
+rx("0A 14 00 0C A5 C3 E7 10 02 00 60")          # Group off
+check(ran == [("off", lamp.id)], "Group off turned the lamp off, and nothing else ran")
+ran.clear(); PLUGIN.recent.clear()
+rx("0A 14 00 0D A5 C3 E7 10 03 00 60")          # Mood1 - not mapped
+check(ran == [], "unmapped button does nothing")
+p["buttonMap"] = json.dumps([{"id": "m1", "cmd": "Mood1", "action": "actionGroup", "target": "424242"}])
+ms.replacePluginPropsOnServer(p)
+PLUGIN.recent.clear()
+rx("0A 14 00 0E A5 C3 E7 10 03 00 60")
+check(any("no longer exists" in m for _, m in PLUGIN.logs), "deleted action group reported, not crashed")
+PLUGIN.deviceStartComm(ms)
+check(any("button actions: Mood1 -> run 'missing #424242'" in m for _, m in PLUGIN.logs), "mappings listed in the log at start")
 
 print("status decode")
 info = M.decode_status(bytes.fromhex("1401000102530C2F2F2F0101021C0400000000000000"))

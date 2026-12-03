@@ -148,6 +148,28 @@ TRIGGER_COMMANDS = {
 }
 
 SECURITY_ON = ("alarm", "alarm delayed", "motion", "panic", "ir")
+
+# Security1 subtypes by kind (pyRFXtrx Security1.TYPES)
+SECURITY_KINDS = {
+    0x03: "smoke", 0x09: "smoke", 0x0A: "smoke",        # KD101, Alecto SA30, RM174RF
+    0x01: "motion", 0x05: "motion",                     # X10 / Visonic motion detectors
+    0x00: "door", 0x04: "door", 0x07: "door",           # X10 Security, Visonic contacts
+    0x02: "remote", 0x06: "remote",                     # X10 security remote, Visonic CodeSecure
+}
+
+# State column wording for onOffState, per kind (on, off)
+SECURITY_LABELS = {
+    "smoke": ("detected", "clear"),
+    "motion": ("detected", "clear"),
+    "door": ("open", "closed"),
+}
+
+# Smoke alarms only transmit when they go off, so they need clearing after a while
+SMOKE_CLEAR_SECONDS = "60"
+
+
+def security_kind(subtype):
+    return SECURITY_KINDS.get(subtype, "other")
 SECURITY_OFF = ("normal", "normal delayed", "no motion", "end panic")
 
 
@@ -431,3 +453,28 @@ def parse_hex_packet(text):
 # Devices converted from the older RFXCOM plugin keep its 'lastUpdated' state
 # ----------------------------------------------------------------------------
 LEGACY_TIME_FORMAT = "%Y/%m/%d %H:%M:%S"
+
+
+# ----------------------------------------------------------------------------
+# Button actions: the commands a remote of a given protocol can send
+# ----------------------------------------------------------------------------
+def commands_for(packettype, subtype):
+    cls = lowlevel.PACKET_TYPES.get(packettype)
+    if cls is None:
+        return []
+    if packettype == 0x14:
+        name = {0x00: "COMMANDS_00", 0x01: "COMMANDS_01", 0x03: "COMMANDS_03",
+                0x02: "COMMANDS_02_04_0F", 0x04: "COMMANDS_02_04_0F", 0x0F: "COMMANDS_02_04_0F"}.get(
+                    subtype, "COMMANDS_XX")
+        table = getattr(cls, name, {})
+    elif packettype == 0x20:
+        table = getattr(cls, "STATUS", {})
+    elif packettype == 0x16:
+        return ["Sound {0}".format(i) for i in range(16)]
+    else:
+        table = getattr(cls, "COMMANDS", {})
+    seen = []
+    for value in table.values():
+        if value and value not in seen:
+            seen.append(value)
+    return seen

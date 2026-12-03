@@ -128,9 +128,10 @@ def plan_device(old_id, old_name, old_type, props, old_states=None):
             b0, b1, b2 = n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF
             p.new_type = "rfxSecurity"
             # the old plugin built its number differently per subtype
-            p.patterns = ["20:0[0-2]:{0:02x}??{1:02x}".format(b0, b1),
-                          "20:03:{0:02x}{1:02x}??".format(b0, b1),
-                          "20:0[4-9a-f]:{0:02x}{1:02x}{2:02x}".format(b0, b1, b2)]
+            # pyRFXtrx security ids end in ":32" (the packet type in decimal)
+            p.patterns = ["20:0[0-2]:{0:02x}??{1:02x}:32".format(b0, b1),
+                          "20:03:{0:02x}{1:02x}??:32".format(b0, b1),
+                          "20:0[4-9a-f]:{0:02x}{1:02x}{2:02x}:32".format(b0, b1, b2)]
             p.extra_props["legacyStates"] = True
         elif old_type == "Temperature":
             number = int(str(props.get("sensorNumber")).strip())

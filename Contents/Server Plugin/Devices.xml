@@ -78,6 +78,49 @@
 			</Field>
 			<Field id="lastLevel" type="textfield" hidden="true" defaultValue="100"/>
 			<Field id="SupportsStatusRequest" type="checkbox" hidden="true" defaultValue="false"/>
+			<Field id="bmSep" type="separator"/>
+			<Field id="bmLabel" type="label">
+				<Label>Button actions - run something straight from a button press, without a trigger:</Label>
+			</Field>
+			<Field id="bmCommand" type="menu" defaultValue="*">
+				<Label>When:</Label>
+				<List class="self" method="buttonCommandList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAction" type="menu" defaultValue="actionGroup">
+				<Label>Do:</Label>
+				<List>
+					<Option value="actionGroup">Run action group</Option>
+					<Option value="turnOn">Turn device on</Option>
+					<Option value="turnOff">Turn device off</Option>
+					<Option value="toggle">Toggle device</Option>
+				</List>
+			</Field>
+			<Field id="bmActionGroup" type="menu" visibleBindingId="bmAction" visibleBindingValue="actionGroup">
+				<Label>Action group:</Label>
+				<List class="indigo.actionGroups"/>
+			</Field>
+			<Field id="bmDevice" type="menu" defaultValue="none" visibleBindingId="bmAction" visibleBindingValue="turnOn,turnOff,toggle">
+				<Label>Device:</Label>
+				<List class="self" method="buttonTargetDeviceList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAdd" type="button">
+				<Label/>
+				<Title>Add</Title>
+				<CallbackMethod>addButtonMapping</CallbackMethod>
+			</Field>
+			<Field id="bmList" type="list" rows="5">
+				<Label>Actions:</Label>
+				<List class="self" method="buttonMapList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmRemove" type="button">
+				<Label/>
+				<Title>Remove Selected</Title>
+				<CallbackMethod>removeButtonMappings</CallbackMethod>
+			</Field>
+			<Field id="bmHelp" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+				<Label>Each press runs one action group or switches one device. For conditions or several steps, point it at an action group, or use the RF Command Received event.</Label>
+			</Field>
+			<Field id="buttonMap" type="textfield" hidden="true" defaultValue="[]"/>
 		</ConfigUI>
 		<States>
 				<State id="command">
@@ -460,6 +503,13 @@
 			<Field id="legacyStates" type="checkbox" hidden="true" defaultValue="false"/>
 			<Field id="dbMigrated" type="checkbox" hidden="true" defaultValue="false"/>
 			<Field id="sep1" type="separator"/>
+			<Field id="momentarySeconds" type="textfield" defaultValue="0">
+				<Label>Clear after (seconds):</Label>
+			</Field>
+			<Field id="momentaryHelp" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+				<Label>Smoke alarms (and some motion sensors) only transmit when triggered and never send an all-clear. 0 = wait for the sensor's own all-clear.</Label>
+			</Field>
+			<Field id="securityDefaultsApplied" type="checkbox" hidden="true" defaultValue="false"/>
 			<Field id="offlineAfterMinutes" type="textfield" defaultValue="0">
 				<Label>Mark offline after (minutes):</Label>
 			</Field>
@@ -469,6 +519,49 @@
 			<Field id="SupportsSensorValue" type="checkbox" hidden="true" defaultValue="false"/>
 			<Field id="SupportsOnState" type="checkbox" hidden="true" defaultValue="true"/>
 			<Field id="SupportsBatteryLevel" type="checkbox" hidden="true" defaultValue="false"/>
+			<Field id="bmSep" type="separator"/>
+			<Field id="bmLabel" type="label">
+				<Label>Button actions - run something straight from a button press, without a trigger:</Label>
+			</Field>
+			<Field id="bmCommand" type="menu" defaultValue="*">
+				<Label>When:</Label>
+				<List class="self" method="buttonCommandList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAction" type="menu" defaultValue="actionGroup">
+				<Label>Do:</Label>
+				<List>
+					<Option value="actionGroup">Run action group</Option>
+					<Option value="turnOn">Turn device on</Option>
+					<Option value="turnOff">Turn device off</Option>
+					<Option value="toggle">Toggle device</Option>
+				</List>
+			</Field>
+			<Field id="bmActionGroup" type="menu" visibleBindingId="bmAction" visibleBindingValue="actionGroup">
+				<Label>Action group:</Label>
+				<List class="indigo.actionGroups"/>
+			</Field>
+			<Field id="bmDevice" type="menu" defaultValue="none" visibleBindingId="bmAction" visibleBindingValue="turnOn,turnOff,toggle">
+				<Label>Device:</Label>
+				<List class="self" method="buttonTargetDeviceList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAdd" type="button">
+				<Label/>
+				<Title>Add</Title>
+				<CallbackMethod>addButtonMapping</CallbackMethod>
+			</Field>
+			<Field id="bmList" type="list" rows="5">
+				<Label>Actions:</Label>
+				<List class="self" method="buttonMapList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmRemove" type="button">
+				<Label/>
+				<Title>Remove Selected</Title>
+				<CallbackMethod>removeButtonMappings</CallbackMethod>
+			</Field>
+			<Field id="bmHelp" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+				<Label>Each press runs one action group or switches one device. For conditions or several steps, point it at an action group, or use the RF Command Received event.</Label>
+			</Field>
+			<Field id="buttonMap" type="textfield" hidden="true" defaultValue="[]"/>
 		</ConfigUI>
 		<States>
 				<State id="command">
@@ -569,6 +662,49 @@
 			</Field>
 			<Field id="SupportsSensorValue" type="checkbox" hidden="true" defaultValue="false"/>
 			<Field id="SupportsOnState" type="checkbox" hidden="true" defaultValue="true"/>
+			<Field id="bmSep" type="separator"/>
+			<Field id="bmLabel" type="label">
+				<Label>Button actions - run something straight from a button press, without a trigger:</Label>
+			</Field>
+			<Field id="bmCommand" type="menu" defaultValue="*">
+				<Label>When:</Label>
+				<List class="self" method="buttonCommandList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAction" type="menu" defaultValue="actionGroup">
+				<Label>Do:</Label>
+				<List>
+					<Option value="actionGroup">Run action group</Option>
+					<Option value="turnOn">Turn device on</Option>
+					<Option value="turnOff">Turn device off</Option>
+					<Option value="toggle">Toggle device</Option>
+				</List>
+			</Field>
+			<Field id="bmActionGroup" type="menu" visibleBindingId="bmAction" visibleBindingValue="actionGroup">
+				<Label>Action group:</Label>
+				<List class="indigo.actionGroups"/>
+			</Field>
+			<Field id="bmDevice" type="menu" defaultValue="none" visibleBindingId="bmAction" visibleBindingValue="turnOn,turnOff,toggle">
+				<Label>Device:</Label>
+				<List class="self" method="buttonTargetDeviceList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAdd" type="button">
+				<Label/>
+				<Title>Add</Title>
+				<CallbackMethod>addButtonMapping</CallbackMethod>
+			</Field>
+			<Field id="bmList" type="list" rows="5">
+				<Label>Actions:</Label>
+				<List class="self" method="buttonMapList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmRemove" type="button">
+				<Label/>
+				<Title>Remove Selected</Title>
+				<CallbackMethod>removeButtonMappings</CallbackMethod>
+			</Field>
+			<Field id="bmHelp" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+				<Label>Each press runs one action group or switches one device. For conditions or several steps, point it at an action group, or use the RF Command Received event.</Label>
+			</Field>
+			<Field id="buttonMap" type="textfield" hidden="true" defaultValue="[]"/>
 		</ConfigUI>
 		<States>
 				<State id="command">
@@ -653,6 +789,49 @@
 			<Field id="offlineHelp" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
 				<Label>0 = never. Useful for sensors that report regularly.</Label>
 			</Field>
+			<Field id="bmSep" type="separator"/>
+			<Field id="bmLabel" type="label">
+				<Label>Button actions - run something straight from a button press, without a trigger:</Label>
+			</Field>
+			<Field id="bmCommand" type="menu" defaultValue="*">
+				<Label>When:</Label>
+				<List class="self" method="buttonCommandList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAction" type="menu" defaultValue="actionGroup">
+				<Label>Do:</Label>
+				<List>
+					<Option value="actionGroup">Run action group</Option>
+					<Option value="turnOn">Turn device on</Option>
+					<Option value="turnOff">Turn device off</Option>
+					<Option value="toggle">Toggle device</Option>
+				</List>
+			</Field>
+			<Field id="bmActionGroup" type="menu" visibleBindingId="bmAction" visibleBindingValue="actionGroup">
+				<Label>Action group:</Label>
+				<List class="indigo.actionGroups"/>
+			</Field>
+			<Field id="bmDevice" type="menu" defaultValue="none" visibleBindingId="bmAction" visibleBindingValue="turnOn,turnOff,toggle">
+				<Label>Device:</Label>
+				<List class="self" method="buttonTargetDeviceList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmAdd" type="button">
+				<Label/>
+				<Title>Add</Title>
+				<CallbackMethod>addButtonMapping</CallbackMethod>
+			</Field>
+			<Field id="bmList" type="list" rows="5">
+				<Label>Actions:</Label>
+				<List class="self" method="buttonMapList" dynamicReload="true"/>
+			</Field>
+			<Field id="bmRemove" type="button">
+				<Label/>
+				<Title>Remove Selected</Title>
+				<CallbackMethod>removeButtonMappings</CallbackMethod>
+			</Field>
+			<Field id="bmHelp" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+				<Label>Each press runs one action group or switches one device. For conditions or several steps, point it at an action group, or use the RF Command Received event.</Label>
+			</Field>
+			<Field id="buttonMap" type="textfield" hidden="true" defaultValue="[]"/>
 		</ConfigUI>
 		<States>
 				<State id="command">
